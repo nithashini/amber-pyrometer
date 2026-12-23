@@ -648,20 +648,323 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Level Definitions
+  // Reusable Environment Elements (Used across all 5 levels)
+  // ---------------------------------------------------------------------------
+  class CrystalCluster {
+    constructor(x, y, scale = 1, angle = 0) {
+      this.x = x;
+      this.y = y;
+      this.scale = scale;
+      this.angle = angle;
+      this.phase = Math.random() * Math.PI * 2;
+    }
+
+    update(dt) {
+      this.phase += dt * 2.2;
+    }
+
+    draw(ctx) {
+      const pulse = 0.88 + Math.sin(this.phase) * 0.12;
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.angle);
+      ctx.scale(this.scale, this.scale);
+
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 48 * pulse);
+      glow.addColorStop(0, "rgba(255, 206, 86, 0.42)");
+      glow.addColorStop(1, "rgba(245, 166, 35, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 48 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      const shards = [
+        { ox: -10, oy: 4, w: 9, h: 26, a: -0.35 },
+        { ox: 0, oy: 6, w: 12, h: 36, a: 0.04 },
+        { ox: 11, oy: 5, w: 8, h: 22, a: 0.4 },
+      ];
+      for (const s of shards) {
+        ctx.save();
+        ctx.translate(s.ox, s.oy);
+        ctx.rotate(s.a);
+        const g = ctx.createLinearGradient(0, -s.h, 0, 0);
+        g.addColorStop(0, "#fff0bd");
+        g.addColorStop(0.55, "#f5a623");
+        g.addColorStop(1, "#854d0e");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(0, -s.h);
+        ctx.lineTo(s.w, -s.h * 0.28);
+        ctx.lineTo(s.w * 0.6, 0);
+        ctx.lineTo(-s.w * 0.6, 0);
+        ctx.lineTo(-s.w, -s.h * 0.28);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 244, 207, 0.6)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
+  class Walkway {
+    constructor(x, y, w, h) {
+      this.x = x;
+      this.y = y;
+      this.w = w;
+      this.h = h;
+    }
+
+    draw(ctx) {
+      ctx.save();
+      ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+      ctx.beginPath();
+      ctx.roundRect(this.x + 4, this.y + 6, this.w, this.h, 8);
+      ctx.fill();
+
+      const grad = ctx.createLinearGradient(this.x, this.y, this.x, this.y + this.h);
+      grad.addColorStop(0, "#4b382a");
+      grad.addColorStop(1, "#2f2219");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "rgba(217, 155, 67, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(this.x, this.y, this.w, this.h, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Metal grate seams
+      ctx.strokeStyle = "rgba(255, 214, 153, 0.12)";
+      ctx.lineWidth = 1;
+      const step = 28;
+      if (this.w >= this.h) {
+        for (let x = this.x + step; x < this.x + this.w; x += step) {
+          ctx.beginPath();
+          ctx.moveTo(x, this.y + 4);
+          ctx.lineTo(x, this.y + this.h - 4);
+          ctx.stroke();
+        }
+      } else {
+        for (let y = this.y + step; y < this.y + this.h; y += step) {
+          ctx.beginPath();
+          ctx.moveTo(this.x + 4, y);
+          ctx.lineTo(this.x + this.w - 4, y);
+          ctx.stroke();
+        }
+      }
+
+      // Corner brass rivets
+      ctx.fillStyle = "#d99b43";
+      const r = 2.5;
+      const corners = [
+        [this.x + 9, this.y + 9],
+        [this.x + this.w - 9, this.y + 9],
+        [this.x + 9, this.y + this.h - 9],
+        [this.x + this.w - 9, this.y + this.h - 9],
+      ];
+      for (const [cx, cy] of corners) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  class ResinPool {
+    constructor(x, y, rx, ry) {
+      this.x = x;
+      this.y = y;
+      this.rx = rx;
+      this.ry = ry;
+      this.phase = Math.random() * Math.PI * 2;
+    }
+
+    update(dt) {
+      this.phase += dt * 3;
+    }
+
+    containsPoint(px, py) {
+      const dx = (px - this.x) / this.rx;
+      const dy = (py - this.y) / this.ry;
+      return dx * dx + dy * dy <= 1;
+    }
+
+    draw(ctx) {
+      ctx.save();
+      // Outer warm glow
+      const glow = ctx.createRadialGradient(this.x, this.y, 10, this.x, this.y, Math.max(this.rx, this.ry) * 1.15);
+      glow.addColorStop(0, "rgba(245, 158, 11, 0.42)");
+      glow.addColorStop(1, "rgba(245, 158, 11, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y, this.rx * 1.15, this.ry * 1.15, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Molten amber pool body
+      const grad = ctx.createRadialGradient(this.x, this.y, 4, this.x, this.y, Math.max(this.rx, this.ry));
+      grad.addColorStop(0, "#fbbf24");
+      grad.addColorStop(0.65, "#b45309");
+      grad.addColorStop(1, "#5b2406");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "rgba(255, 224, 130, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y, this.rx, this.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Animated bubbles
+      for (let i = 0; i < 3; i++) {
+        const t = (this.phase * 0.5 + i * 2.1) % 3;
+        const bx = this.x + Math.cos(i * 2.3 + this.phase * 0.25) * (this.rx * 0.42);
+        const by = this.y + Math.sin(i * 1.9 + this.phase * 0.2) * (this.ry * 0.4);
+        const br = 3 + Math.sin(t) * 3.5;
+        if (br > 0.5) {
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(255, 240, 194, 0.6)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  class ConveyorBelt {
+    constructor(x, y, w, h, dirX = 1, dirY = 0, speed = 78) {
+      this.x = x;
+      this.y = y;
+      this.w = w;
+      this.h = h;
+      this.dirX = dirX;
+      this.dirY = dirY;
+      this.speed = speed;
+      this.offset = 0;
+    }
+
+    update(dt) {
+      this.offset = (this.offset + dt * 42) % 28;
+    }
+
+    containsPoint(px, py) {
+      return px >= this.x && px <= this.x + this.w && py >= this.y && py <= this.y + this.h;
+    }
+
+    draw(ctx) {
+      ctx.save();
+      ctx.fillStyle = "#1f1814";
+      ctx.strokeStyle = "rgba(217, 155, 67, 0.55)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(this.x, this.y, this.w, this.h, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(this.x + 2, this.y + 2, this.w - 4, this.h - 4, 6);
+      ctx.clip();
+
+      ctx.strokeStyle = "rgba(245, 166, 35, 0.55)";
+      ctx.lineWidth = 3;
+      const horizontal = Math.abs(this.dirX) >= Math.abs(this.dirY);
+      if (horizontal) {
+        const dir = this.dirX >= 0 ? 1 : -1;
+        const shift = dir * this.offset;
+        for (let cx = this.x - 28; cx < this.x + this.w + 28; cx += 28) {
+          const px = cx + shift;
+          const midY = this.y + this.h / 2;
+          ctx.beginPath();
+          ctx.moveTo(px - dir * 8, this.y + 10);
+          ctx.lineTo(px + dir * 6, midY);
+          ctx.lineTo(px - dir * 8, this.y + this.h - 10);
+          ctx.stroke();
+        }
+      } else {
+        const dir = this.dirY >= 0 ? 1 : -1;
+        const shift = dir * this.offset;
+        for (let cy = this.y - 28; cy < this.y + this.h + 28; cy += 28) {
+          const py = cy + shift;
+          const midX = this.x + this.w / 2;
+          ctx.beginPath();
+          ctx.moveTo(this.x + 10, py - dir * 8);
+          ctx.lineTo(midX, py + dir * 6);
+          ctx.lineTo(this.x + this.w - 10, py - dir * 8);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+      ctx.restore();
+    }
+  }
+
+  class FossilDecor {
+    constructor(x, y, radius = 26, angle = 0) {
+      this.x = x;
+      this.y = y;
+      this.radius = radius;
+      this.angle = angle;
+    }
+
+    draw(ctx) {
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.angle);
+      ctx.strokeStyle = "rgba(217, 185, 139, 0.22)";
+      ctx.lineWidth = 2.5;
+      // Ammonite spiral
+      ctx.beginPath();
+      for (let t = 0; t < Math.PI * 5; t += 0.25) {
+        const r = (t / (Math.PI * 5)) * this.radius;
+        const px = Math.cos(t) * r;
+        const py = Math.sin(t) * r;
+        if (t === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Level Definitions (5 Distinct Fossilized Amber Caverns)
   // ---------------------------------------------------------------------------
   const LEVELS = [
     {
       name: "Entry Gallery",
       spawn: { x: 160, y: 350 },
+      walkways: [
+        new Walkway(90, 310, 1020, 80),
+        new Walkway(220, 120, 80, 200),
+      ],
+      conveyors: [
+        new ConveyorBelt(470, 500, 250, 54, 1, 0, 72),
+      ],
+      resinPools: [
+        new ResinPool(240, 540, 72, 42),
+        new ResinPool(940, 350, 58, 38),
+      ],
+      crystals: [
+        new CrystalCluster(74, 80, 1.0, 0.3),
+        new CrystalCluster(1126, 86, 1.05, -0.35),
+        new CrystalCluster(76, 620, 0.95, 2.5),
+        new CrystalCluster(1124, 620, 1.0, -2.5),
+      ],
+      fossils: [
+        new FossilDecor(180, 220, 28, 0.4),
+        new FossilDecor(880, 210, 22, -0.6),
+        new FossilDecor(540, 610, 26, 1.2),
+      ],
       obstacles: [
         new Obstacle(360, 140, 80, 140),
         new Obstacle(360, 420, 80, 140),
         new Obstacle(760, 270, 90, 160),
       ],
-      cores: [
-        { x: 600, y: 350 },
-      ],
+      cores: [{ x: 600, y: 350 }],
       kilns: [
         { x: 260, y: 120, color: "amber" },
         { x: 960, y: 150, color: "crimson" },
@@ -671,11 +974,33 @@
         { x: 620, y: 110, speed: 78 },
         { x: 620, y: 590, speed: 78 },
       ],
-      tempRiseRate: 3.2,
+      tempRiseRate: 3.1,
     },
     {
       name: "Resin Conduits",
       spawn: { x: 120, y: 350 },
+      walkways: [
+        new Walkway(80, 315, 1040, 70),
+        new Walkway(565, 185, 70, 330),
+      ],
+      conveyors: [
+        new ConveyorBelt(375, 180, 56, 140, 0, 1, 80),
+        new ConveyorBelt(770, 380, 56, 140, 0, -1, 80),
+      ],
+      resinPools: [
+        new ResinPool(430, 560, 68, 42),
+        new ResinPool(770, 145, 68, 42),
+      ],
+      crystals: [
+        new CrystalCluster(75, 180, 1.0, 0.2),
+        new CrystalCluster(1125, 180, 1.0, -0.2),
+        new CrystalCluster(75, 520, 1.0, 2.7),
+        new CrystalCluster(1125, 520, 1.0, -2.7),
+      ],
+      fossils: [
+        new FossilDecor(200, 350, 30, 0.2),
+        new FossilDecor(1000, 350, 28, -0.5),
+      ],
       obstacles: [
         new Obstacle(280, 250, 75, 200),
         new Obstacle(540, 110, 130, 75),
@@ -697,7 +1022,156 @@
         { x: 600, y: 460, speed: 92 },
         { x: 980, y: 350, speed: 88 },
       ],
-      tempRiseRate: 4.1,
+      tempRiseRate: 3.9,
+    },
+    {
+      name: "Conveyor Foundry",
+      spawn: { x: 110, y: 350 },
+      walkways: [
+        new Walkway(80, 315, 180, 70),
+        new Walkway(940, 315, 180, 70),
+      ],
+      conveyors: [
+        new ConveyorBelt(260, 190, 680, 54, 1, 0, 92),
+        new ConveyorBelt(260, 456, 680, 54, -1, 0, 92),
+      ],
+      resinPools: [
+        new ResinPool(600, 120, 78, 36),
+        new ResinPool(600, 580, 78, 36),
+      ],
+      crystals: [
+        new CrystalCluster(110, 100, 1.05, 0.35),
+        new CrystalCluster(1090, 100, 1.05, -0.35),
+        new CrystalCluster(110, 600, 1.05, 2.5),
+        new CrystalCluster(1090, 600, 1.05, -2.5),
+      ],
+      fossils: [
+        new FossilDecor(360, 350, 26, 0.8),
+        new FossilDecor(840, 350, 26, -0.8),
+      ],
+      obstacles: [
+        new Obstacle(450, 300, 70, 100),
+        new Obstacle(680, 300, 70, 100),
+      ],
+      cores: [{ x: 600, y: 350 }],
+      kilns: [
+        { x: 200, y: 115, color: "amber" },
+        { x: 1000, y: 115, color: "cyan" },
+        { x: 200, y: 585, color: "crimson" },
+        { x: 1000, y: 585, color: "amber" },
+      ],
+      enemies: [
+        { x: 400, y: 120, speed: 95 },
+        { x: 800, y: 580, speed: 95 },
+        { x: 600, y: 270, speed: 90 },
+      ],
+      tempRiseRate: 4.3,
+    },
+    {
+      name: "Molten Basin",
+      spawn: { x: 140, y: 350 },
+      walkways: [
+        new Walkway(220, 315, 760, 70),
+        new Walkway(565, 110, 70, 480),
+      ],
+      conveyors: [
+        new ConveyorBelt(260, 140, 220, 50, 1, 0, 82),
+        new ConveyorBelt(720, 510, 220, 50, -1, 0, 82),
+      ],
+      resinPools: [
+        new ResinPool(340, 240, 82, 46),
+        new ResinPool(860, 240, 82, 46),
+        new ResinPool(340, 460, 82, 46),
+        new ResinPool(860, 460, 82, 46),
+      ],
+      crystals: [
+        new CrystalCluster(80, 90, 1.1, 0.3),
+        new CrystalCluster(1120, 90, 1.1, -0.3),
+        new CrystalCluster(80, 610, 1.1, 2.6),
+        new CrystalCluster(1120, 610, 1.1, -2.6),
+      ],
+      fossils: [
+        new FossilDecor(600, 350, 36, 0.5),
+      ],
+      obstacles: [
+        new Obstacle(490, 220, 65, 65),
+        new Obstacle(645, 220, 65, 65),
+        new Obstacle(490, 415, 65, 65),
+        new Obstacle(645, 415, 65, 65),
+      ],
+      cores: [
+        { x: 600, y: 170 },
+        { x: 600, y: 530 },
+      ],
+      kilns: [
+        { x: 180, y: 130, color: "cyan" },
+        { x: 1020, y: 130, color: "crimson" },
+        { x: 180, y: 570, color: "amber" },
+        { x: 1020, y: 570, color: "cyan" },
+      ],
+      enemies: [
+        { x: 400, y: 350, speed: 98 },
+        { x: 800, y: 350, speed: 98 },
+        { x: 600, y: 350, speed: 102 },
+      ],
+      tempRiseRate: 4.6,
+    },
+    {
+      name: "Heart of G1520",
+      spawn: { x: 120, y: 350 },
+      walkways: [
+        new Walkway(90, 315, 1020, 70),
+        new Walkway(565, 90, 70, 520),
+      ],
+      conveyors: [
+        new ConveyorBelt(320, 120, 200, 52, 1, 0, 96),
+        new ConveyorBelt(680, 120, 200, 52, -1, 0, 96),
+        new ConveyorBelt(320, 528, 200, 52, 1, 0, 96),
+        new ConveyorBelt(680, 528, 200, 52, -1, 0, 96),
+      ],
+      resinPools: [
+        new ResinPool(280, 350, 58, 42),
+        new ResinPool(920, 350, 58, 42),
+        new ResinPool(600, 230, 62, 34),
+        new ResinPool(600, 470, 62, 34),
+      ],
+      crystals: [
+        new CrystalCluster(75, 85, 1.15, 0.3),
+        new CrystalCluster(1125, 85, 1.15, -0.3),
+        new CrystalCluster(75, 615, 1.15, 2.5),
+        new CrystalCluster(1125, 615, 1.15, -2.5),
+        new CrystalCluster(600, 65, 0.9, Math.PI),
+        new CrystalCluster(600, 635, 0.9, 0),
+      ],
+      fossils: [
+        new FossilDecor(420, 250, 28, 0.3),
+        new FossilDecor(780, 250, 28, -0.3),
+        new FossilDecor(420, 450, 28, 1.0),
+        new FossilDecor(780, 450, 28, -1.0),
+      ],
+      obstacles: [
+        new Obstacle(410, 290, 65, 120),
+        new Obstacle(725, 290, 65, 120),
+      ],
+      cores: [
+        { x: 600, y: 350 },
+        { x: 180, y: 180 },
+        { x: 1020, y: 520 },
+      ],
+      kilns: [
+        { x: 180, y: 100, color: "crimson" },
+        { x: 1020, y: 100, color: "amber" },
+        { x: 180, y: 600, color: "cyan" },
+        { x: 1020, y: 600, color: "crimson" },
+        { x: 600, y: 120, color: "amber" },
+      ],
+      enemies: [
+        { x: 460, y: 180, speed: 104 },
+        { x: 740, y: 180, speed: 104 },
+        { x: 460, y: 520, speed: 104 },
+        { x: 740, y: 520, speed: 104 },
+      ],
+      tempRiseRate: 5.0,
     },
   ];
 
@@ -1035,9 +1509,21 @@
       this.temperature = 420; // °C (overheats at 800°C)
       this.player = new Player(160, 350);
       this.obstacles = [];
+      this.walkways = [];
+      this.conveyors = [];
+      this.resinPools = [];
+      this.crystals = [];
+      this.fossils = [];
       this.cores = [];
       this.kilns = [];
       this.enemies = [];
+      this.ambientDust = Array.from({ length: 30 }, () => ({
+        x: Math.random() * WORLD.width,
+        y: Math.random() * WORLD.height,
+        r: 1 + Math.random() * 2.2,
+        vy: 8 + Math.random() * 18,
+        drift: Math.random() * Math.PI * 2,
+      }));
 
       this.lastTime = 0;
       this.bindUI();
@@ -1215,7 +1701,12 @@
     loadLevel(index, resetHealth) {
       this.levelIndex = index;
       const def = LEVELS[index];
-      this.obstacles = def.obstacles;
+      this.obstacles = def.obstacles || [];
+      this.walkways = def.walkways || [];
+      this.conveyors = def.conveyors || [];
+      this.resinPools = def.resinPools || [];
+      this.crystals = def.crystals || [];
+      this.fossils = def.fossils || [];
       this.cores = def.cores.map((c) => new AmberCore(c.x, c.y));
       this.kilns = def.kilns.map((k) => new PyrometerKiln(k.x, k.y, k.color));
       this.enemies = def.enemies.map((e) => new Enemy(e.x, e.y, e.speed));
@@ -1330,9 +1821,38 @@
       const def = LEVELS[this.levelIndex];
       const activeKilns = this.kilns.filter((k) => !k.stabilized).length;
 
-      // Update entities
+      // Update entities & environment
       this.player.update(dt, this.input, this.obstacles);
       this.particles.update(dt);
+
+      for (const dust of this.ambientDust) {
+        dust.y -= dust.vy * dt;
+        dust.x += Math.sin(dust.drift + dust.y * 0.02) * 8 * dt;
+        if (dust.y < WORLD.wallPadding) {
+          dust.y = WORLD.height - WORLD.wallPadding;
+          dust.x = WORLD.wallPadding + Math.random() * (WORLD.width - WORLD.wallPadding * 2);
+        }
+      }
+
+      for (const c of this.crystals) c.update(dt);
+      for (const belt of this.conveyors) {
+        belt.update(dt);
+        if (belt.containsPoint(this.player.x, this.player.y)) {
+          this.player.x += belt.dirX * belt.speed * dt;
+          this.player.y += belt.dirY * belt.speed * dt;
+          CollisionSystem.clampToArena(this.player);
+        }
+      }
+      for (const pool of this.resinPools) {
+        pool.update(dt);
+        if (pool.containsPoint(this.player.x, this.player.y)) {
+          this.temperature = Math.min(800, this.temperature + dt * 16);
+          if (Math.random() < dt * 3) {
+            this.particles.spawn(this.player.x, this.player.y, "#fbbf24", 1, 50, 0.35, 3);
+          }
+          this.player.health = Math.max(0, this.player.health - dt * 10);
+        }
+      }
 
       for (const kiln of this.kilns) {
         kiln.update(dt);
@@ -1344,6 +1864,14 @@
 
       for (const enemy of this.enemies) {
         enemy.update(dt, this.player, this.cores, this.obstacles);
+
+        for (const belt of this.conveyors) {
+          if (belt.containsPoint(enemy.x, enemy.y)) {
+            enemy.x += belt.dirX * belt.speed * 0.75 * dt;
+            enemy.y += belt.dirY * belt.speed * 0.75 * dt;
+            CollisionSystem.clampToArena(enemy);
+          }
+        }
 
         if (CollisionSystem.circleCircle(enemy, this.player)) {
           if (this.player.damage(18)) {
@@ -1460,6 +1988,13 @@
         WORLD.height - WORLD.wallPadding * 2
       );
 
+      // Draw environment layers
+      for (const fossil of this.fossils) fossil.draw(ctx);
+      for (const walkway of this.walkways) walkway.draw(ctx);
+      for (const pool of this.resinPools) pool.draw(ctx);
+      for (const belt of this.conveyors) belt.draw(ctx);
+      for (const crystal of this.crystals) crystal.draw(ctx);
+
       // Draw entities
       for (const obs of this.obstacles) obs.draw(ctx);
       for (const core of this.cores) core.draw(ctx);
@@ -1470,6 +2005,17 @@
       for (const enemy of this.enemies) enemy.draw(ctx);
       this.player.draw(ctx);
       this.particles.draw(ctx);
+
+      // Ambient drifting golden cavern dust
+      ctx.save();
+      ctx.fillStyle = "#ffd166";
+      for (const dust of this.ambientDust) {
+        ctx.globalAlpha = 0.28;
+        ctx.beginPath();
+        ctx.arc(dust.x, dust.y, dust.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
 
       ctx.restore();
     }
