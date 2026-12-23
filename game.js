@@ -554,6 +554,10 @@
       this.grounded = false;
       this.facing = 1;
       this.animTime = 0;
+      this.animState = "idle";
+      this.interactTimer = 0;
+      this.hurtTimer = 0;
+      this.victory = false;
       this.health = 100;
       this.maxHealth = 100;
       this.filament = "amber";
@@ -568,9 +572,23 @@
       this.vx = 0;
       this.vy = 0;
       this.grounded = false;
+      this.animState = "idle";
+      this.interactTimer = 0;
+      this.hurtTimer = 0;
+      this.victory = false;
       this.health = this.maxHealth;
       this.invulnTimer = 0;
       this.pulseWave = 0;
+    }
+
+    triggerInteract() {
+      this.interactTimer = 0.28;
+      this.pulseWave = 1;
+    }
+
+    triggerVictory() {
+      this.victory = true;
+      this.animState = "victory";
     }
 
     setFilament(color) {
@@ -585,14 +603,21 @@
       this.filament = FILAMENT_ORDER[next];
     }
 
-    damage(amount) {
+    damage(amount, knockFromX = null) {
       if (this.invulnTimer > 0) return false;
       this.health = Math.max(0, this.health - amount);
       this.invulnTimer = 0.85;
+      this.hurtTimer = 0.32;
+      if (knockFromX !== null) {
+        const pushDir = this.x >= knockFromX ? 1 : -1;
+        this.vx = pushDir * 220;
+        this.vy = -210;
+        this.grounded = false;
+      }
       return true;
     }
 
-    update(dt, input, obstacles, walkways = []) {
+    update(dt, input, obstacles, walkways = [], kilns = []) {
       const left = input.isDown("KeyA") || input.isDown("ArrowLeft");
       const right = input.isDown("KeyD") || input.isDown("ArrowRight");
       const dir = (right ? 1 : 0) - (left ? 1 : 0);
@@ -602,11 +627,11 @@
         this.vx += dir * this.accel * dt;
         this.vx = Math.max(-this.speed, Math.min(this.speed, this.vx));
         this.facing = dir;
-        this.animTime += dt * 11;
+        this.animTime += dt * (Math.abs(this.vx) > this.speed * 0.72 ? 14 : 9.5);
       } else {
         if (Math.abs(this.vx) <= this.friction * dt) this.vx = 0;
         else this.vx -= Math.sign(this.vx) * this.friction * dt;
-        this.animTime += dt * 2;
+        this.animTime += dt * 2.2;
       }
 
       // Jump (W / Up Arrow / Space)
@@ -622,10 +647,25 @@
       // Apply gravity
       this.vy = Math.min(900, this.vy + this.gravity * dt);
 
-      // Move horizontally & resolve solid obstacle collisions
+      // Move horizontally & resolve solid obstacle + machinery collisions
       this.x += this.vx * dt;
       for (const obs of obstacles) {
-        CollisionSystem.resolveCircleRect(this, obs);
+        if (CollisionSystem.resolveCircleRect(this, obs)) {
+          this.vx *= 0.25;
+        }
+      }
+      for (const kiln of kilns) {
+        const dx = this.x - kiln.x;
+        const dy = this.y - kiln.y;
+        const minDist = this.radius + kiln.radius;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < minDist * minDist && distSq > 0.0001) {
+          const dist = Math.sqrt(distSq);
+          const overlap = minDist - dist;
+          this.x += (dx / dist) * overlap;
+          this.y += (dy / dist) * overlap;
+          if (Math.abs(dx / dist) > 0.6) this.vx *= 0.3;
+        }
       }
 
       // Move vertically & detect ground/platform landings
@@ -667,13 +707,49 @@
       this.aimAngle = Math.atan2(input.mouse.y - this.y, input.mouse.x - this.x);
       if (this.invulnTimer > 0) this.invulnTimer -= dt;
       if (this.pulseWave > 0) this.pulseWave = Math.max(0, this.pulseWave - dt * 2.8);
+      if (this.interactTimer > 0) this.interactTimer = Math.max(0, this.interactTimer - dt);
+      if (this.hurtTimer > 0) this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+
+      // Update animation state (strictly decoupled from physics)
+      if (this.victory) {
+        this.animState = "victory";
+      } else if (this.hurtTimer > 0) {
+        this.animState = "damage";
+      } else if (this.interactTimer > 0) {
+        this.animState = "interacting";
+      } else if (!this.grounded) {
+        this.animState = this.vy < -20 ? "jumping" : "falling";
+      } else if (Math.abs(this.vx) > this.speed * 0.72) {
+        this.animState = "running";
+      } else if (Math.abs(this.vx) > 20) {
+        this.animState = "walking";
+      } else {
+        this.animState = "idle";
+      }
     }
 
     draw(ctx) {
       const fil = FILAMENTS[this.filament];
-      const moving = Math.abs(this.vx) > 20;
-      const stride = this.grounded && moving ? Math.sin(this.animTime) * 6 : 0;
-      const bob = this.grounded && moving ? Math.abs(Math.sin(this.animTime)) * 2.5 : Math.sin(this.animTime) * 1;
+      const state = this.animState;
+      const isMoving = state === "walking" || state === "running";
+      const isRunning = state === "running";
+      const stride = isMoving ? Math.sin(this.animTime) * (isRunning ? 8 : 5) : 0;
+      const bob =
+        state === "victory"
+          ? Math.abs(Math.sin(this.animTime * 2.6)) * 6
+          : isMoving
+          ? Math.abs(Math.sin(this.animTime)) * (isRunning ? 3.5 : 2)
+          : Math.sin(this.animTime) * 1.1;
+      const tilt =
+        state === "damage"
+          ? -0.22
+          : isRunning
+          ? 0.1
+          : state === "jumping"
+          ? -0.06
+          : state === "falling"
+          ? 0.08
+          : 0;
 
       ctx.save();
 
@@ -682,6 +758,15 @@
       ctx.beginPath();
       ctx.ellipse(this.x, this.y + this.radius + 2, this.grounded ? 16 : 11, 4.5, 0, 0, Math.PI * 2);
       ctx.fill();
+
+      // Damage hazard flash ring
+      if (state === "damage") {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius + 12, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.8)";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
 
       // Pulse wave ring
       if (this.pulseWave > 0) {
@@ -697,7 +782,7 @@
 
       // Soft filament lantern aura
       const aura = ctx.createRadialGradient(this.x, this.y, 4, this.x, this.y, 62);
-      aura.addColorStop(0, fil.glow);
+      aura.addColorStop(0, state === "damage" ? "rgba(239,68,68,0.5)" : fil.glow);
       aura.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = aura;
       ctx.beginPath();
@@ -706,18 +791,24 @@
 
       // Flicker while invulnerable
       if (this.invulnTimer > 0 && Math.floor(this.invulnTimer * 14) % 2 === 0) {
-        ctx.globalAlpha = 0.45;
+        ctx.globalAlpha = 0.5;
       }
 
       // Explorer sprite facing left or right
       ctx.translate(this.x, this.y - bob);
       ctx.scale(this.facing, 1);
+      ctx.rotate(tilt);
 
       // Boots / legs
       ctx.fillStyle = "#3b2314";
       ctx.beginPath();
-      ctx.roundRect(-9 - stride * 0.6, 10, 8, 11, 3);
-      ctx.roundRect(1 + stride * 0.6, 10, 8, 11, 3);
+      if (state === "jumping" || state === "falling") {
+        ctx.roundRect(-9, 9, 8, 10, 3);
+        ctx.roundRect(2, 6, 8, 10, 3);
+      } else {
+        ctx.roundRect(-9 - stride * 0.65, 10, 8, 11, 3);
+        ctx.roundRect(1 + stride * 0.65, 10, 8, 11, 3);
+      }
       ctx.fill();
 
       // Pyrometer backpack tank
@@ -730,17 +821,17 @@
       ctx.stroke();
 
       // Explorer scarf fluttering slightly
-      ctx.fillStyle = "#b45309";
+      ctx.fillStyle = state === "damage" ? "#ef4444" : "#b45309";
       ctx.beginPath();
       ctx.moveTo(-6, -2);
-      ctx.lineTo(-18 - (moving ? 5 : 0), 2 + Math.sin(this.animTime) * 2);
+      ctx.lineTo(-18 - (isRunning ? 7 : isMoving ? 4 : 0), 2 + Math.sin(this.animTime * 1.4) * 2.5);
       ctx.lineTo(-14, 7);
       ctx.lineTo(-4, 2);
       ctx.closePath();
       ctx.fill();
 
       // Suit torso
-      ctx.fillStyle = "#d6b98c";
+      ctx.fillStyle = state === "damage" ? "#fca5a5" : "#d6b98c";
       ctx.strokeStyle = "#3b271a";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -749,7 +840,7 @@
       ctx.stroke();
 
       // Amber-cavern brass helmet
-      ctx.fillStyle = "#c98b32";
+      ctx.fillStyle = state === "victory" ? "#f59e0b" : "#c98b32";
       ctx.strokeStyle = "#2b190d";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -758,7 +849,7 @@
       ctx.stroke();
 
       // Glowing visor matching active filament
-      ctx.fillStyle = fil.hex;
+      ctx.fillStyle = state === "damage" ? "#ef4444" : fil.hex;
       ctx.beginPath();
       ctx.roundRect(1, -15, 10, 7, 3);
       ctx.fill();
@@ -766,12 +857,14 @@
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      // Handheld pyrometer lamp/tool
+      // Handheld pyrometer lamp/tool (extends when interacting, raised on victory)
+      const toolX = state === "interacting" ? 10 : 6;
+      const toolY = state === "victory" ? -10 : 0;
       ctx.fillStyle = "#4b3527";
-      ctx.fillRect(6, 0, 10, 5);
-      ctx.fillStyle = fil.hex;
+      ctx.fillRect(toolX, toolY, 10, 5);
+      ctx.fillStyle = state === "damage" ? "#ef4444" : fil.hex;
       ctx.beginPath();
-      ctx.arc(17, 2.5, 4, 0, Math.PI * 2);
+      ctx.arc(toolX + 11, toolY + 2.5, state === "interacting" ? 5.5 : 4, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
@@ -1880,7 +1973,7 @@
     }
 
     triggerPulse() {
-      this.player.pulseWave = 1;
+      this.player.triggerInteract();
       const fil = FILAMENTS[this.player.filament];
       this.particles.spawn(this.player.x, this.player.y, fil.hex, 8, 120, 0.35, 3);
 
@@ -1957,7 +2050,7 @@
       const activeKilns = this.kilns.filter((k) => !k.stabilized).length;
 
       // Update entities & environment
-      this.player.update(dt, this.input, this.obstacles, this.walkways);
+      this.player.update(dt, this.input, this.obstacles, this.walkways, this.kilns);
       this.particles.update(dt);
 
       for (const dust of this.ambientDust) {
@@ -2009,7 +2102,7 @@
         }
 
         if (CollisionSystem.circleCircle(enemy, this.player)) {
-          if (this.player.damage(18)) {
+          if (this.player.damage(18, enemy.x)) {
             this.particles.spawn(this.player.x, this.player.y, "#fb7185", 16, 150, 0.5, 3.8);
           }
         }
@@ -2032,6 +2125,7 @@
       } else if (this.cores.every((c) => !c.intact)) {
         this.triggerGameOver("All fragile amber cores shattered.");
       } else if (activeKilns === 0) {
+        this.player.triggerVictory();
         this.unlockLevel(this.levelIndex + 2);
         this.score += Math.round(this.player.health * 2);
         this.ui.levelCompleteTitle.textContent = `${def.name} Stabilized`;
