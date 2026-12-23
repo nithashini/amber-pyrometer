@@ -2017,6 +2017,20 @@
       }
       ctx.restore();
 
+      // Atmospheric warm cavern vignette & depth lighting
+      const vignette = ctx.createRadialGradient(
+        WORLD.width * 0.5,
+        WORLD.height * 0.48,
+        WORLD.height * 0.34,
+        WORLD.width * 0.5,
+        WORLD.height * 0.5,
+        WORLD.width * 0.68
+      );
+      vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+      vignette.addColorStop(1, "rgba(12, 6, 2, 0.52)");
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+
       ctx.restore();
     }
 
