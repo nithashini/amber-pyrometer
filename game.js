@@ -297,35 +297,92 @@
       this.integrity = 100;
       this.maxIntegrity = 100;
       this.pulsePhase = Math.random() * Math.PI * 2;
+      this.heatLevel = 0; // 0 to 1
+      this.meltDrops = [];
     }
 
     get intact() {
       return this.integrity > 0;
     }
 
-    update(dt) {
-      this.pulsePhase += dt * 3;
+    update(dt, temperature = 400, kilns = []) {
+      this.pulsePhase += dt * (this.integrity < 40 ? 6.5 : 3);
+
+      // Compute local heat stress from global kiln temp + nearby unstabilized kilns
+      let localHeat = Math.max(0, (temperature - 540) / 260);
+      for (const kiln of kilns) {
+        if (kiln.stabilized) continue;
+        const dist = Math.hypot(kiln.x - this.x, kiln.y - this.y);
+        if (dist < 280) {
+          localHeat += (1 - dist / 280) * 0.45;
+        }
+      }
+      this.heatLevel = Math.min(1, localHeat);
+
+      // Melting droplets when warm or damaged
+      if (this.intact && (this.heatLevel > 0.25 || this.integrity < 60)) {
+        if (Math.random() < dt * (1.2 + this.heatLevel * 4)) {
+          this.meltDrops.push({
+            x: (Math.random() - 0.5) * this.radius * 1.1,
+            y: this.radius * 0.5,
+            vy: 28 + Math.random() * 24,
+            life: 0.7 + Math.random() * 0.4,
+            r: 2 + Math.random() * 2.2,
+          });
+        }
+      }
+      for (let i = this.meltDrops.length - 1; i >= 0; i--) {
+        const d = this.meltDrops[i];
+        d.y += d.vy * dt;
+        d.life -= dt;
+        if (d.life <= 0) this.meltDrops.splice(i, 1);
+      }
     }
 
-    damage(amount) {
+    damage(amount, particles = null) {
+      if (!this.intact) return;
+      const prev = this.integrity;
       this.integrity = Math.max(0, this.integrity - amount);
+      if (particles && Math.floor(prev / 12) !== Math.floor(this.integrity / 12)) {
+        particles.spawn(this.x, this.y, "#fbbf24", 6, 95, 0.45, 3);
+      }
     }
 
     draw(ctx) {
-      const pulse = 1 + Math.sin(this.pulsePhase) * 0.08;
+      const ratio = this.integrity / this.maxIntegrity;
+      const lowWarning = this.intact && ratio <= 0.4;
+      const pulse = 1 + Math.sin(this.pulsePhase) * (lowWarning ? 0.14 : 0.08);
       ctx.save();
+
+      // Golden core glow (or red warning pulse when integrity is low)
       if (this.intact) {
-        const glow = ctx.createRadialGradient(this.x, this.y, 4, this.x, this.y, this.radius * 2.1 * pulse);
-        glow.addColorStop(0, "rgba(255, 208, 102, 0.6)");
-        glow.addColorStop(1, "rgba(245, 166, 35, 0)");
+        const glow = ctx.createRadialGradient(this.x, this.y, 4, this.x, this.y, this.radius * 2.2 * pulse);
+        if (lowWarning) {
+          glow.addColorStop(0, "rgba(239, 68, 68, 0.65)");
+          glow.addColorStop(1, "rgba(239, 68, 68, 0)");
+        } else {
+          glow.addColorStop(0, "rgba(255, 208, 102, 0.62)");
+          glow.addColorStop(1, "rgba(245, 166, 35, 0)");
+        }
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(this.x, this.y, this.radius * 2.1 * pulse, 0, Math.PI * 2);
+        ctx.arc(this.x, this.y, this.radius * 2.2 * pulse, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Hexagonal amber crystal
       ctx.translate(this.x, this.y);
+
+      // Melting amber droplets
+      ctx.fillStyle = lowWarning ? "#fb923c" : "#fbbf24";
+      for (const d of this.meltDrops) {
+        ctx.globalAlpha = Math.max(0, d.life);
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Hexagonal amber crystal
       ctx.beginPath();
       for (let i = 0; i < 6; i++) {
         const angle = (Math.PI / 3) * i - Math.PI / 6;
@@ -335,19 +392,61 @@
         else ctx.lineTo(px, py);
       }
       ctx.closePath();
-      ctx.fillStyle = this.intact ? "#f5a623" : "#44362d";
+      ctx.fillStyle = !this.intact ? "#44362d" : lowWarning ? "#f97316" : "#f5a623";
       ctx.fill();
       ctx.lineWidth = 2.5;
-      ctx.strokeStyle = this.intact ? "#fff0c2" : "#6e5a4d";
+      ctx.strokeStyle = !this.intact ? "#6e5a4d" : "#fff0c2";
       ctx.stroke();
 
+      // Progressive visible cracks as damage increases
+      if (ratio < 0.78) {
+        ctx.strokeStyle = "#3b1d08";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-4, -14);
+        ctx.lineTo(2, -4);
+        ctx.lineTo(-2, 4);
+        ctx.stroke();
+      }
+      if (ratio < 0.52) {
+        ctx.beginPath();
+        ctx.moveTo(2, -4);
+        ctx.lineTo(12, 2);
+        ctx.moveTo(-12, 2);
+        ctx.lineTo(-2, 4);
+        ctx.stroke();
+      }
+      if (ratio < 0.28) {
+        ctx.beginPath();
+        ctx.moveTo(-2, 4);
+        ctx.lineTo(6, 15);
+        ctx.moveTo(-2, 4);
+        ctx.lineTo(-9, 13);
+        ctx.stroke();
+      }
+
       // Integrity ring
-      const ratio = this.integrity / this.maxIntegrity;
       ctx.beginPath();
       ctx.arc(0, 0, this.radius + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
       ctx.strokeStyle = ratio > 0.4 ? "#ffd166" : "#ef4444";
       ctx.lineWidth = 3;
       ctx.stroke();
+
+      // Compact integrity bar beneath the core
+      const bw = 42;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      ctx.fillRect(-bw / 2, this.radius + 13, bw, 5);
+      ctx.fillStyle = ratio > 0.4 ? "#fbbf24" : "#ef4444";
+      ctx.fillRect(-bw / 2, this.radius + 13, bw * ratio, 5);
+
+      // Low-integrity warning indicator
+      if (lowWarning) {
+        ctx.font = "900 13px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = Math.floor(this.pulsePhase * 2) % 2 === 0 ? "#fecaca" : "#ef4444";
+        ctx.fillText("!", 0, -this.radius - 11);
+      }
+
       ctx.restore();
     }
   }
@@ -2181,7 +2280,11 @@
       }
 
       for (const core of this.cores) {
-        core.update(dt);
+        core.update(dt, this.temperature, this.kilns);
+        // Excessive kiln temperature gradually damages cores
+        if (core.intact && core.heatLevel > 0.35) {
+          core.damage(dt * (core.heatLevel * 3.8), this.particles);
+        }
       }
 
       for (const enemy of this.enemies) {
@@ -2203,7 +2306,7 @@
 
         for (const core of this.cores) {
           if (core.intact && CollisionSystem.circleCircle(enemy, core)) {
-            core.damage(dt * 26);
+            core.damage(dt * 18, this.particles);
           }
         }
       }
@@ -2216,8 +2319,8 @@
         this.triggerGameOver("Your thermal suit was breached by resin hazards.");
       } else if (this.temperature >= 800) {
         this.triggerGameOver("Kiln temperature reached critical thermal runaway.");
-      } else if (this.cores.every((c) => !c.intact)) {
-        this.triggerGameOver("All fragile amber cores shattered.");
+      } else if (this.cores.some((c) => !c.intact)) {
+        this.triggerGameOver("A fragile amber core shattered.");
       } else if (activeKilns === 0) {
         this.player.triggerVictory();
         this.unlockLevel(this.levelIndex + 2);
