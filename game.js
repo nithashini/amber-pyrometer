@@ -541,8 +541,19 @@
     constructor(x, y) {
       this.x = x;
       this.y = y;
-      this.radius = 18;
-      this.speed = 260;
+      this.vx = 0;
+      this.vy = 0;
+      this.width = 28;
+      this.height = 40;
+      this.radius = 20;
+      this.speed = 310;
+      this.accel = 2100;
+      this.friction = 1850;
+      this.gravity = 1350;
+      this.jumpForce = 560;
+      this.grounded = false;
+      this.facing = 1;
+      this.animTime = 0;
       this.health = 100;
       this.maxHealth = 100;
       this.filament = "amber";
@@ -554,6 +565,9 @@
     reset(x, y) {
       this.x = x;
       this.y = y;
+      this.vx = 0;
+      this.vy = 0;
+      this.grounded = false;
       this.health = this.maxHealth;
       this.invulnTimer = 0;
       this.pulseWave = 0;
@@ -578,15 +592,77 @@
       return true;
     }
 
-    update(dt, input, obstacles) {
-      const move = input.getMoveVector();
-      this.x += move.x * this.speed * dt;
-      this.y += move.y * this.speed * dt;
+    update(dt, input, obstacles, walkways = []) {
+      const left = input.isDown("KeyA") || input.isDown("ArrowLeft");
+      const right = input.isDown("KeyD") || input.isDown("ArrowRight");
+      const dir = (right ? 1 : 0) - (left ? 1 : 0);
 
+      // Smooth horizontal acceleration & friction
+      if (dir !== 0) {
+        this.vx += dir * this.accel * dt;
+        this.vx = Math.max(-this.speed, Math.min(this.speed, this.vx));
+        this.facing = dir;
+        this.animTime += dt * 11;
+      } else {
+        if (Math.abs(this.vx) <= this.friction * dt) this.vx = 0;
+        else this.vx -= Math.sign(this.vx) * this.friction * dt;
+        this.animTime += dt * 2;
+      }
+
+      // Jump (W / Up Arrow / Space)
+      const jumpPressed =
+        input.wasPressed("KeyW") ||
+        input.wasPressed("ArrowUp") ||
+        input.wasPressed("Space");
+      if (jumpPressed && this.grounded) {
+        this.vy = -this.jumpForce;
+        this.grounded = false;
+      }
+
+      // Apply gravity
+      this.vy = Math.min(900, this.vy + this.gravity * dt);
+
+      // Move horizontally & resolve solid obstacle collisions
+      this.x += this.vx * dt;
       for (const obs of obstacles) {
         CollisionSystem.resolveCircleRect(this, obs);
       }
-      CollisionSystem.clampToArena(this);
+
+      // Move vertically & detect ground/platform landings
+      const prevBottom = this.y + this.radius;
+      this.y += this.vy * dt;
+      this.grounded = false;
+
+      const platforms = [...obstacles, ...walkways];
+      for (const plat of platforms) {
+        const withinX =
+          this.x + this.radius * 0.65 > plat.x &&
+          this.x - this.radius * 0.65 < plat.x + plat.w;
+        const currBottom = this.y + this.radius;
+        if (withinX && this.vy >= 0 && prevBottom <= plat.y + 14 && currBottom >= plat.y) {
+          this.y = plat.y - this.radius;
+          this.vy = 0;
+          this.grounded = true;
+        }
+      }
+
+      // Floor boundary
+      const floorY = WORLD.height - WORLD.wallPadding - this.radius;
+      if (this.y >= floorY) {
+        this.y = floorY;
+        this.vy = 0;
+        this.grounded = true;
+      }
+
+      // Horizontal & top arena boundaries
+      const minX = WORLD.wallPadding + this.radius;
+      const maxX = WORLD.width - WORLD.wallPadding - this.radius;
+      const minY = WORLD.wallPadding + this.radius;
+      this.x = Math.max(minX, Math.min(maxX, this.x));
+      if (this.y < minY) {
+        this.y = minY;
+        if (this.vy < 0) this.vy = 0;
+      }
 
       this.aimAngle = Math.atan2(input.mouse.y - this.y, input.mouse.x - this.x);
       if (this.invulnTimer > 0) this.invulnTimer -= dt;
@@ -595,27 +671,37 @@
 
     draw(ctx) {
       const fil = FILAMENTS[this.filament];
+      const moving = Math.abs(this.vx) > 20;
+      const stride = this.grounded && moving ? Math.sin(this.animTime) * 6 : 0;
+      const bob = this.grounded && moving ? Math.abs(Math.sin(this.animTime)) * 2.5 : Math.sin(this.animTime) * 1;
+
       ctx.save();
+
+      // Ground contact shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y + this.radius + 2, this.grounded ? 16 : 11, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
 
       // Pulse wave ring
       if (this.pulseWave > 0) {
-        const waveRadius = this.radius + (1 - this.pulseWave) * 84;
+        const waveRadius = this.radius + (1 - this.pulseWave) * 86;
         ctx.beginPath();
         ctx.arc(this.x, this.y, waveRadius, 0, Math.PI * 2);
         ctx.strokeStyle = fil.hex;
-        ctx.globalAlpha = this.pulseWave * 0.75;
+        ctx.globalAlpha = this.pulseWave * 0.78;
         ctx.lineWidth = 4;
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
 
       // Soft filament lantern aura
-      const aura = ctx.createRadialGradient(this.x, this.y, 4, this.x, this.y, 56);
+      const aura = ctx.createRadialGradient(this.x, this.y, 4, this.x, this.y, 62);
       aura.addColorStop(0, fil.glow);
       aura.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(this.x, this.y, 56, 0, Math.PI * 2);
+      ctx.arc(this.x, this.y, 62, 0, Math.PI * 2);
       ctx.fill();
 
       // Flicker while invulnerable
@@ -623,25 +709,70 @@
         ctx.globalAlpha = 0.45;
       }
 
-      // Player suit body
-      ctx.translate(this.x, this.y);
-      ctx.rotate(this.aimAngle);
-      ctx.fillStyle = "#e8d5b7";
-      ctx.strokeStyle = "#3b271a";
-      ctx.lineWidth = 3;
+      // Explorer sprite facing left or right
+      ctx.translate(this.x, this.y - bob);
+      ctx.scale(this.facing, 1);
+
+      // Boots / legs
+      ctx.fillStyle = "#3b2314";
       ctx.beginPath();
-      ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+      ctx.roundRect(-9 - stride * 0.6, 10, 8, 11, 3);
+      ctx.roundRect(1 + stride * 0.6, 10, 8, 11, 3);
+      ctx.fill();
+
+      // Pyrometer backpack tank
+      ctx.fillStyle = "#5c3d2e";
+      ctx.strokeStyle = "#d99b43";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-17, -6, 9, 17, 3);
       ctx.fill();
       ctx.stroke();
 
-      // Pyrometer nozzle / visor showing active filament
+      // Explorer scarf fluttering slightly
+      ctx.fillStyle = "#b45309";
+      ctx.beginPath();
+      ctx.moveTo(-6, -2);
+      ctx.lineTo(-18 - (moving ? 5 : 0), 2 + Math.sin(this.animTime) * 2);
+      ctx.lineTo(-14, 7);
+      ctx.lineTo(-4, 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Suit torso
+      ctx.fillStyle = "#d6b98c";
+      ctx.strokeStyle = "#3b271a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-10, -4, 20, 17, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Amber-cavern brass helmet
+      ctx.fillStyle = "#c98b32";
+      ctx.strokeStyle = "#2b190d";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -11, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing visor matching active filament
       ctx.fillStyle = fil.hex;
       ctx.beginPath();
-      ctx.roundRect(8, -7, 16, 14, 5);
+      ctx.roundRect(1, -15, 10, 7, 3);
       ctx.fill();
       ctx.strokeStyle = "#fff4cf";
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1;
       ctx.stroke();
+
+      // Handheld pyrometer lamp/tool
+      ctx.fillStyle = "#4b3527";
+      ctx.fillRect(6, 0, 10, 5);
+      ctx.fillStyle = fil.hex;
+      ctx.beginPath();
+      ctx.arc(17, 2.5, 4, 0, Math.PI * 2);
+      ctx.fill();
 
       ctx.restore();
     }
@@ -1795,6 +1926,13 @@
         return;
       }
 
+      // Restart level (R)
+      if (this.input.wasPressed("KeyR")) {
+        this.loadLevel(this.levelIndex, true);
+        this.input.endFrame();
+        return;
+      }
+
       // Filament switching
       if (this.input.wasPressed("Digit1")) {
         this.player.setFilament("amber");
@@ -1806,15 +1944,12 @@
         this.player.setFilament("cyan");
         this.updateFilamentUI();
       } else if (this.input.wasPressed("KeyQ")) {
-        this.player.cycleFilament(-1);
-        this.updateFilamentUI();
-      } else if (this.input.wasPressed("KeyE")) {
         this.player.cycleFilament(1);
         this.updateFilamentUI();
       }
 
-      // Pulse action
-      if (this.input.wasPressed("Space") || this.input.mouse.justClicked) {
+      // Activate nearby pyrometer kiln (E or mouse click)
+      if (this.input.wasPressed("KeyE") || this.input.mouse.justClicked) {
         this.triggerPulse();
       }
 
@@ -1822,7 +1957,7 @@
       const activeKilns = this.kilns.filter((k) => !k.stabilized).length;
 
       // Update entities & environment
-      this.player.update(dt, this.input, this.obstacles);
+      this.player.update(dt, this.input, this.obstacles, this.walkways);
       this.particles.update(dt);
 
       for (const dust of this.ambientDust) {
