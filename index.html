@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G1520: Amber Pyrometer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <!-- Top HUD Bar -->
+    <header id="hud" class="hud hidden" aria-label="Game Heads-Up Display">
+      <div class="hud-group">
+        <div class="hud-card">
+          <span class="hud-label">SCORE</span>
+          <span id="hud-score" class="hud-value">0</span>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">LEVEL</span>
+          <span id="hud-level" class="hud-value">1</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="hud-card hud-meter">
+          <div class="hud-meter-top">
+            <span class="hud-label">KILN TEMP</span>
+            <span id="hud-temp-text" class="hud-value">420°C</span>
+          </div>
+          <div class="meter-track">
+            <div id="hud-temp-bar" class="meter-fill temp-fill"></div>
+          </div>
+        </div>
+        <div class="hud-card hud-meter">
+          <div class="hud-meter-top">
+            <span class="hud-label">SUIT INTEGRITY</span>
+            <span id="hud-health-text" class="hud-value">100%</span>
+          </div>
+          <div class="meter-track">
+            <div id="hud-health-bar" class="meter-fill health-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="filament-picker" role="group" aria-label="Filament Color">
+          <button type="button" class="filament-btn active" data-color="amber" title="Amber Filament (1)">
+            <span class="swatch swatch-amber"></span>
+            <span>1</span>
+          </button>
+          <button type="button" class="filament-btn" data-color="crimson" title="Crimson Filament (2)">
+            <span class="swatch swatch-crimson"></span>
+            <span>2</span>
+          </button>
+          <button type="button" class="filament-btn" data-color="cyan" title="Cyan Filament (3)">
+            <span class="swatch swatch-cyan"></span>
+            <span>3</span>
+          </button>
+        </div>
+        <button type="button" id="btn-pause" class="icon-btn" title="Pause (P / Esc)">⏸</button>
+      </div>
+    </header>
+
+    <!-- Main Canvas Container -->
+    <main id="canvas-wrap">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Title / Menu Overlay -->
+      <section id="overlay-menu" class="overlay visible">
+        <div class="overlay-card">
+          <p class="eyebrow">SECTOR G1520</p>
+          <h1>Amber Pyrometer</h1>
+          <p class="subtitle">
+            Regulate fossilized kiln machines inside the amber caverns. Match filament colors to stabilize temperatures, protect fragile amber cores, and evade volatile resin hazards.
+          </p>
+          <div class="controls-grid">
+            <div><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</div>
+            <div><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> Filament</div>
+            <div><kbd>Space</kbd> / <kbd>Click</kbd> Pulse Kiln</div>
+            <div><kbd>P</kbd> / <kbd>Esc</kbd> Pause</div>
+          </div>
+          <button type="button" id="btn-start" class="primary-btn">Enter Caverns</button>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="overlay-pause" class="overlay">
+        <div class="overlay-card compact">
+          <p class="eyebrow">SYSTEM PAUSED</p>
+          <h2>Kilns on Standby</h2>
+          <div class="overlay-actions">
+            <button type="button" id="btn-resume" class="primary-btn">Resume</button>
+            <button type="button" id="btn-restart-pause" class="secondary-btn">Restart Level</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Level Complete Overlay -->
+      <section id="overlay-level-complete" class="overlay">
+        <div class="overlay-card compact">
+          <p class="eyebrow">THERMAL BALANCE ACHIEVED</p>
+          <h2 id="level-complete-title">Cavern Stabilized</h2>
+          <p id="level-complete-stats" class="subtitle"></p>
+          <div class="overlay-actions">
+            <button type="button" id="btn-next-level" class="primary-btn">Next Cavern</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Over Overlay -->
+      <section id="overlay-gameover" class="overlay">
+        <div class="overlay-card compact">
+          <p class="eyebrow">THERMAL BREACH</p>
+          <h2>Run Terminated</h2>
+          <p id="gameover-reason" class="subtitle"></p>
+          <p id="gameover-score" class="score-readout"></p>
+          <div class="overlay-actions">
+            <button type="button" id="btn-restart" class="primary-btn">Try Again</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Status Strip -->
+    <footer id="status-bar" class="status-bar hidden">
+      <span id="status-objective">Stabilize all pyrometer kilns</span>
+      <span id="status-cores">Cores: 0/0</span>
+      <span id="status-kilns">Kilns: 0/0</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
