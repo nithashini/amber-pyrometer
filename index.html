@@ -66,20 +66,89 @@
       <canvas id="game-canvas"></canvas>
 
       <!-- Title / Menu Overlay -->
-      <section id="overlay-menu" class="overlay visible">
-        <div class="overlay-card">
+      <section id="overlay-menu" class="overlay menu-backdrop visible">
+        <div class="overlay-card menu-card">
           <p class="eyebrow">SECTOR G1520</p>
-          <h1>Amber Pyrometer</h1>
-          <p class="subtitle">
-            Regulate fossilized kiln machines inside the amber caverns. Match filament colors to stabilize temperatures, protect fragile amber cores, and evade volatile resin hazards.
+          <h1 class="menu-title">AMBER PYROMETER</h1>
+          <p class="subtitle menu-subtitle">
+            Regulate fossilized kiln machines inside the amber caverns.
           </p>
+          <nav class="menu-buttons" aria-label="Main Menu">
+            <button type="button" id="btn-start" class="primary-btn menu-btn">PLAY GAME</button>
+            <button type="button" id="btn-level-select" class="secondary-btn menu-btn">LEVEL SELECT</button>
+            <button type="button" id="btn-how-to-play" class="secondary-btn menu-btn">HOW TO PLAY</button>
+            <button type="button" id="btn-settings" class="secondary-btn menu-btn">SETTINGS</button>
+          </nav>
+        </div>
+      </section>
+
+      <!-- Level Select Overlay -->
+      <section id="overlay-level-select" class="overlay menu-backdrop">
+        <div class="overlay-card menu-panel">
+          <p class="eyebrow">CAVERN ARCHIVES</p>
+          <h2>LEVEL SELECT</h2>
+          <p class="subtitle">Choose an unlocked cavern sector to stabilize.</p>
+          <div id="level-select-grid" class="level-grid"></div>
+          <div class="overlay-actions">
+            <button type="button" class="secondary-btn menu-back-btn" data-back="menu">Back</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- How to Play Overlay -->
+      <section id="overlay-how-to-play" class="overlay menu-backdrop">
+        <div class="overlay-card menu-panel">
+          <p class="eyebrow">FIELD MANUAL</p>
+          <h2>HOW TO PLAY</h2>
           <div class="controls-grid">
             <div><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</div>
             <div><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> Filament</div>
+            <div><kbd>Q</kbd> / <kbd>E</kbd> Cycle Color</div>
             <div><kbd>Space</kbd> / <kbd>Click</kbd> Pulse Kiln</div>
             <div><kbd>P</kbd> / <kbd>Esc</kbd> Pause</div>
+            <div><kbd>Match Color</kbd> Lower Temp</div>
           </div>
-          <button type="button" id="btn-start" class="primary-btn">Enter Caverns</button>
+          <p class="subtitle">
+            Approach each glowing pyrometer kiln, match its filament color, and pulse to stabilize it. Protect the fragile amber cores and evade volatile resin hazards before temperature hits 800°C.
+          </p>
+          <div class="overlay-actions">
+            <button type="button" class="secondary-btn menu-back-btn" data-back="menu">Back</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings Overlay -->
+      <section id="overlay-settings" class="overlay menu-backdrop">
+        <div class="overlay-card menu-panel">
+          <p class="eyebrow">SYSTEM CONFIG</p>
+          <h2>SETTINGS</h2>
+          <div class="settings-list">
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-label">Sound Effects</span>
+                <span class="setting-desc">Kiln pulses, alerts, and hits</span>
+              </div>
+              <button type="button" id="toggle-sfx" class="toggle-btn active" aria-pressed="true">ON</button>
+            </div>
+            <div class="setting-row">
+              <label class="setting-label" for="slider-sfx">SFX Volume</label>
+              <input type="range" id="slider-sfx" min="0" max="100" value="70" />
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-label">Ambient Music</span>
+                <span class="setting-desc">Deep cavern resonance</span>
+              </div>
+              <button type="button" id="toggle-music" class="toggle-btn active" aria-pressed="true">ON</button>
+            </div>
+            <div class="setting-row">
+              <label class="setting-label" for="slider-music">Music Volume</label>
+              <input type="range" id="slider-music" min="0" max="100" value="45" />
+            </div>
+          </div>
+          <div class="overlay-actions">
+            <button type="button" class="secondary-btn menu-back-btn" data-back="menu">Back</button>
+          </div>
         </div>
       </section>
 

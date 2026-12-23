@@ -6,6 +6,9 @@
   // ---------------------------------------------------------------------------
   const GAME_STATE = {
     MENU: "menu",
+    LEVEL_SELECT: "level_select",
+    HOW_TO_PLAY: "how_to_play",
+    SETTINGS: "settings",
     PLAYING: "playing",
     PAUSED: "paused",
     LEVEL_COMPLETE: "level_complete",
@@ -699,6 +702,286 @@
   ];
 
   // ---------------------------------------------------------------------------
+  // Lightweight Web Audio Manager (SFX + Ambient Music)
+  // ---------------------------------------------------------------------------
+  class AudioManager {
+    constructor() {
+      this.ctx = null;
+      this.ambientGain = null;
+      this.ambientStarted = false;
+      this.sfxEnabled = true;
+      this.sfxVolume = 0.7;
+      this.musicEnabled = true;
+      this.musicVolume = 0.45;
+      this.load();
+    }
+
+    load() {
+      try {
+        const saved = JSON.parse(localStorage.getItem("g1520_audio") || "null");
+        if (saved) {
+          this.sfxEnabled = Boolean(saved.sfxEnabled);
+          this.sfxVolume = Number(saved.sfxVolume ?? 0.7);
+          this.musicEnabled = Boolean(saved.musicEnabled);
+          this.musicVolume = Number(saved.musicVolume ?? 0.45);
+        }
+      } catch (_) {}
+    }
+
+    save() {
+      try {
+        localStorage.setItem(
+          "g1520_audio",
+          JSON.stringify({
+            sfxEnabled: this.sfxEnabled,
+            sfxVolume: this.sfxVolume,
+            musicEnabled: this.musicEnabled,
+            musicVolume: this.musicVolume,
+          })
+        );
+      } catch (_) {}
+    }
+
+    ensureContext() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return false;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      if (!this.ambientStarted) {
+        this.startAmbient();
+      }
+      return true;
+    }
+
+    startAmbient() {
+      if (!this.ctx || this.ambientStarted) return;
+      this.ambientStarted = true;
+      const gain = this.ctx.createGain();
+      gain.gain.value = this.musicEnabled ? this.musicVolume * 0.08 : 0;
+      gain.connect(this.ctx.destination);
+      this.ambientGain = gain;
+
+      const osc1 = this.ctx.createOscillator();
+      osc1.type = "sine";
+      osc1.frequency.value = 65.4; // deep C2 cavern drone
+      osc1.connect(gain);
+      osc1.start();
+
+      const osc2 = this.ctx.createOscillator();
+      osc2.type = "triangle";
+      osc2.frequency.value = 98.0; // G2 fifth
+      osc2.connect(gain);
+      osc2.start();
+    }
+
+    syncAmbient() {
+      if (this.ambientGain && this.ctx) {
+        const target = this.musicEnabled ? this.musicVolume * 0.08 : 0;
+        this.ambientGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+      }
+    }
+
+    playTone(freq, duration = 0.12, type = "sine", vol = 0.18) {
+      if (!this.sfxEnabled || !this.ensureContext()) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(vol * this.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+
+    playClick() {
+      this.playTone(460, 0.06, "triangle", 0.14);
+    }
+
+    playPulse(matched) {
+      if (matched) {
+        this.playTone(520, 0.16, "sine", 0.2);
+      } else {
+        this.playTone(170, 0.18, "sawtooth", 0.14);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Animated Main Menu Cavern Backdrop
+  // ---------------------------------------------------------------------------
+  class MenuBackdrop {
+    constructor() {
+      this.time = 0;
+      this.embers = Array.from({ length: 42 }, () => ({
+        x: Math.random() * WORLD.width,
+        y: Math.random() * WORLD.height,
+        r: 1.5 + Math.random() * 3.5,
+        vy: 16 + Math.random() * 34,
+        drift: Math.random() * Math.PI * 2,
+        alpha: 0.35 + Math.random() * 0.55,
+      }));
+    }
+
+    update(dt) {
+      this.time += dt;
+      for (const e of this.embers) {
+        e.y -= e.vy * dt;
+        e.x += Math.sin(this.time * 1.4 + e.drift) * 14 * dt;
+        if (e.y < -12) {
+          e.y = WORLD.height + 12;
+          e.x = Math.random() * WORLD.width;
+        }
+      }
+    }
+
+    drawCrystal(ctx, x, y, w, h, angle) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      const glow = ctx.createRadialGradient(0, -h * 0.35, 6, 0, -h * 0.35, h * 0.95);
+      glow.addColorStop(0, "rgba(255, 200, 87, 0.42)");
+      glow.addColorStop(1, "rgba(245, 166, 35, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, -h * 0.35, h * 0.95, 0, Math.PI * 2);
+      ctx.fill();
+
+      const grad = ctx.createLinearGradient(0, -h, 0, 0);
+      grad.addColorStop(0, "#ffe49e");
+      grad.addColorStop(0.5, "#f5a623");
+      grad.addColorStop(1, "#7c3f08");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, -h);
+      ctx.lineTo(w * 0.55, -h * 0.3);
+      ctx.lineTo(w * 0.35, 0);
+      ctx.lineTo(-w * 0.35, 0);
+      ctx.lineTo(-w * 0.55, -h * 0.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 240, 194, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawKilnSilhouette(ctx, x, y, scale) {
+      const pulse = 0.78 + Math.sin(this.time * 2.4 + x * 0.01) * 0.22;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+
+      // Industrial pipes
+      ctx.fillStyle = "#1d120c";
+      ctx.fillRect(-75, -180, 18, 180);
+      ctx.fillRect(57, -180, 18, 180);
+
+      // Kiln main dome
+      ctx.fillStyle = "#24160f";
+      ctx.strokeStyle = "rgba(245, 166, 35, 0.22)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-64, -145, 128, 145, [36, 36, 4, 4]);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing furnace core
+      const coreGlow = ctx.createRadialGradient(0, -76, 6, 0, -76, 56);
+      coreGlow.addColorStop(0, `rgba(255, 180, 50, ${0.8 * pulse})`);
+      coreGlow.addColorStop(1, "rgba(245, 100, 20, 0)");
+      ctx.fillStyle = coreGlow;
+      ctx.beginPath();
+      ctx.arc(0, -76, 56, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(255, 224, 130, ${0.85 * pulse})`;
+      ctx.beginPath();
+      ctx.arc(0, -76, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    draw(ctx) {
+      // Deep amber cavern gradient
+      const bg = ctx.createRadialGradient(
+        WORLD.width * 0.5,
+        WORLD.height * 0.42,
+        60,
+        WORLD.width * 0.5,
+        WORLD.height * 0.5,
+        WORLD.width * 0.72
+      );
+      bg.addColorStop(0, "#3b2314");
+      bg.addColorStop(0.55, "#1f120b");
+      bg.addColorStop(1, "#0d0704");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, WORLD.width, WORLD.height);
+
+      // Ancient industrial kiln silhouettes on left and right
+      this.drawKilnSilhouette(ctx, 210, WORLD.height - 20, 1.05);
+      this.drawKilnSilhouette(ctx, WORLD.width - 210, WORLD.height - 20, 1.05);
+
+      // Fossilized cavern rock ridges
+      ctx.fillStyle = "#140b06";
+      ctx.beginPath();
+      ctx.moveTo(0, WORLD.height);
+      ctx.lineTo(0, WORLD.height - 140);
+      ctx.lineTo(180, WORLD.height - 90);
+      ctx.lineTo(390, WORLD.height - 45);
+      ctx.lineTo(600, WORLD.height - 30);
+      ctx.lineTo(820, WORLD.height - 50);
+      ctx.lineTo(1030, WORLD.height - 95);
+      ctx.lineTo(WORLD.width, WORLD.height - 150);
+      ctx.lineTo(WORLD.width, WORLD.height);
+      ctx.closePath();
+      ctx.fill();
+
+      // Upper stalactite silhouette
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(WORLD.width, 0);
+      ctx.lineTo(WORLD.width, 95);
+      ctx.lineTo(980, 38);
+      ctx.lineTo(790, 82);
+      ctx.lineTo(600, 22);
+      ctx.lineTo(410, 78);
+      ctx.lineTo(220, 32);
+      ctx.lineTo(0, 105);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glowing golden amber crystal clusters
+      this.drawCrystal(ctx, 130, WORLD.height - 45, 42, 135, -0.22);
+      this.drawCrystal(ctx, 175, WORLD.height - 30, 30, 92, 0.16);
+      this.drawCrystal(ctx, WORLD.width - 130, WORLD.height - 45, 44, 140, 0.22);
+      this.drawCrystal(ctx, WORLD.width - 180, WORLD.height - 30, 30, 95, -0.18);
+      this.drawCrystal(ctx, 355, WORLD.height - 25, 24, 72, -0.1);
+      this.drawCrystal(ctx, WORLD.width - 355, WORLD.height - 25, 24, 72, 0.1);
+
+      // Animated glowing amber particles
+      for (const e of this.embers) {
+        const flicker = 0.75 + Math.sin(this.time * 4 + e.drift) * 0.25;
+        ctx.save();
+        ctx.globalAlpha = e.alpha * flicker;
+        ctx.fillStyle = "#ffd166";
+        ctx.shadowColor = "#f5a623";
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Main Game Engine
   // ---------------------------------------------------------------------------
   class AmberPyrometerGame {
@@ -721,10 +1004,18 @@
         filamentBtns: Array.from(document.querySelectorAll(".filament-btn")),
         overlays: {
           menu: document.getElementById("overlay-menu"),
+          level_select: document.getElementById("overlay-level-select"),
+          how_to_play: document.getElementById("overlay-how-to-play"),
+          settings: document.getElementById("overlay-settings"),
           pause: document.getElementById("overlay-pause"),
           level_complete: document.getElementById("overlay-level-complete"),
           game_over: document.getElementById("overlay-gameover"),
         },
+        levelSelectGrid: document.getElementById("level-select-grid"),
+        toggleSfx: document.getElementById("toggle-sfx"),
+        sliderSfx: document.getElementById("slider-sfx"),
+        toggleMusic: document.getElementById("toggle-music"),
+        sliderMusic: document.getElementById("slider-music"),
         levelCompleteTitle: document.getElementById("level-complete-title"),
         levelCompleteStats: document.getElementById("level-complete-stats"),
         gameOverReason: document.getElementById("gameover-reason"),
@@ -732,6 +1023,9 @@
       };
 
       this.view = { scale: 1, offsetX: 0, offsetY: 0, dpr: 1 };
+      this.audio = new AudioManager();
+      this.menuBackdrop = new MenuBackdrop();
+      this.unlockedLevels = this.loadUnlockedLevels();
       this.stateManager = new GameStateManager((state) => this.syncOverlays(state));
       this.input = new InputManager(this.canvas, () => this.view);
       this.particles = new ParticleSystem();
@@ -755,11 +1049,121 @@
       requestAnimationFrame((t) => this.loop(t));
     }
 
+    loadUnlockedLevels() {
+      try {
+        const val = Number(localStorage.getItem("g1520_unlocked") || "1");
+        return Math.max(1, Math.min(LEVELS.length, val));
+      } catch (_) {
+        return 1;
+      }
+    }
+
+    unlockLevel(count) {
+      if (count > this.unlockedLevels) {
+        this.unlockedLevels = Math.min(LEVELS.length, count);
+        try {
+          localStorage.setItem("g1520_unlocked", String(this.unlockedLevels));
+        } catch (_) {}
+      }
+    }
+
+    renderLevelSelect() {
+      this.ui.levelSelectGrid.innerHTML = "";
+      LEVELS.forEach((lvl, idx) => {
+        const unlocked = idx < this.unlockedLevels;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "level-tile";
+        btn.disabled = !unlocked;
+        btn.innerHTML = `
+          <span class="level-tile-num">SECTOR ${idx + 1}</span>
+          <span class="level-tile-name">${lvl.name}</span>
+          <span class="level-tile-status">${unlocked ? "UNLOCKED • PLAY" : "LOCKED"}</span>
+        `;
+        btn.addEventListener("click", () => {
+          this.audio.playClick();
+          this.score = 0;
+          this.loadLevel(idx, true);
+          this.stateManager.setState(GAME_STATE.PLAYING);
+        });
+        this.ui.levelSelectGrid.appendChild(btn);
+      });
+    }
+
+    syncSettingsUI() {
+      this.ui.toggleSfx.textContent = this.audio.sfxEnabled ? "ON" : "OFF";
+      this.ui.toggleSfx.classList.toggle("active", this.audio.sfxEnabled);
+      this.ui.toggleSfx.setAttribute("aria-pressed", String(this.audio.sfxEnabled));
+      this.ui.sliderSfx.value = String(Math.round(this.audio.sfxVolume * 100));
+
+      this.ui.toggleMusic.textContent = this.audio.musicEnabled ? "ON" : "OFF";
+      this.ui.toggleMusic.classList.toggle("active", this.audio.musicEnabled);
+      this.ui.toggleMusic.setAttribute("aria-pressed", String(this.audio.musicEnabled));
+      this.ui.sliderMusic.value = String(Math.round(this.audio.musicVolume * 100));
+    }
+
     bindUI() {
       document.getElementById("btn-start").addEventListener("click", () => {
+        this.audio.ensureContext();
+        this.audio.playClick();
         this.score = 0;
         this.loadLevel(0, true);
         this.stateManager.setState(GAME_STATE.PLAYING);
+      });
+
+      document.getElementById("btn-level-select").addEventListener("click", () => {
+        this.audio.ensureContext();
+        this.audio.playClick();
+        this.renderLevelSelect();
+        this.stateManager.setState(GAME_STATE.LEVEL_SELECT);
+      });
+
+      document.getElementById("btn-how-to-play").addEventListener("click", () => {
+        this.audio.ensureContext();
+        this.audio.playClick();
+        this.stateManager.setState(GAME_STATE.HOW_TO_PLAY);
+      });
+
+      document.getElementById("btn-settings").addEventListener("click", () => {
+        this.audio.ensureContext();
+        this.audio.playClick();
+        this.syncSettingsUI();
+        this.stateManager.setState(GAME_STATE.SETTINGS);
+      });
+
+      document.querySelectorAll(".menu-back-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this.audio.playClick();
+          this.stateManager.setState(GAME_STATE.MENU);
+        });
+      });
+
+      this.ui.toggleSfx.addEventListener("click", () => {
+        this.audio.sfxEnabled = !this.audio.sfxEnabled;
+        this.audio.save();
+        this.syncSettingsUI();
+        this.audio.playClick();
+      });
+
+      this.ui.sliderSfx.addEventListener("input", () => {
+        this.audio.sfxVolume = Number(this.ui.sliderSfx.value) / 100;
+        this.audio.save();
+      });
+
+      this.ui.toggleMusic.addEventListener("click", () => {
+        this.audio.ensureContext();
+        this.audio.musicEnabled = !this.audio.musicEnabled;
+        this.audio.save();
+        this.audio.syncAmbient();
+        this.syncSettingsUI();
+        this.audio.playClick();
+      });
+
+      this.ui.sliderMusic.addEventListener("input", () => {
+        this.audio.ensureContext();
+        this.audio.musicVolume = Number(this.ui.sliderMusic.value) / 100;
+        this.audio.save();
+        this.audio.syncAmbient();
       });
 
       document.getElementById("btn-pause").addEventListener("click", () => this.togglePause());
@@ -863,6 +1267,7 @@
         if (dist <= kiln.interactRadius + kiln.radius) {
           const result = kiln.applyPulse(this.player.filament, this.particles);
           if (result.hit) {
+            this.audio.playPulse(result.matched);
             if (result.matched) {
               this.temperature = Math.max(300, this.temperature - 28);
               this.score += result.completed ? 250 : 60;
@@ -887,6 +1292,14 @@
       }
 
       if (!this.stateManager.is(GAME_STATE.PLAYING)) {
+        if (
+          this.stateManager.is(GAME_STATE.MENU) ||
+          this.stateManager.is(GAME_STATE.LEVEL_SELECT) ||
+          this.stateManager.is(GAME_STATE.HOW_TO_PLAY) ||
+          this.stateManager.is(GAME_STATE.SETTINGS)
+        ) {
+          this.menuBackdrop.update(dt);
+        }
         this.input.endFrame();
         return;
       }
@@ -956,6 +1369,7 @@
       } else if (this.cores.every((c) => !c.intact)) {
         this.triggerGameOver("All fragile amber cores shattered.");
       } else if (activeKilns === 0) {
+        this.unlockLevel(this.levelIndex + 2);
         this.score += Math.round(this.player.health * 2);
         this.ui.levelCompleteTitle.textContent = `${def.name} Stabilized`;
         this.ui.levelCompleteStats.textContent = `Score: ${this.score} • Final Temp: ${Math.round(this.temperature)}°C`;
@@ -993,6 +1407,18 @@
       ctx.save();
       ctx.translate(offsetX, offsetY);
       ctx.scale(scale, scale);
+
+      const inMenu =
+        this.stateManager.is(GAME_STATE.MENU) ||
+        this.stateManager.is(GAME_STATE.LEVEL_SELECT) ||
+        this.stateManager.is(GAME_STATE.HOW_TO_PLAY) ||
+        this.stateManager.is(GAME_STATE.SETTINGS);
+
+      if (inMenu) {
+        this.menuBackdrop.draw(ctx);
+        ctx.restore();
+        return;
+      }
 
       // Cavern floor
       const floor = ctx.createRadialGradient(
