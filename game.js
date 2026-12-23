@@ -1252,9 +1252,9 @@
       ],
       cores: [{ x: 600, y: 350 }],
       kilns: [
-        { x: 260, y: 120, color: "amber" },
-        { x: 960, y: 150, color: "crimson" },
-        { x: 960, y: 550, color: "cyan" },
+        { x: 260, y: 120, sequence: ["red", "yellow"] },
+        { x: 960, y: 150, sequence: ["blue", "green"] },
+        { x: 960, y: 550, sequence: ["purple", "orange"] },
       ],
       enemies: [
         { x: 620, y: 110, speed: 78 },
@@ -1298,10 +1298,10 @@
         { x: 720, y: 350 },
       ],
       kilns: [
-        { x: 210, y: 120, color: "crimson" },
-        { x: 210, y: 580, color: "cyan" },
-        { x: 1010, y: 120, color: "amber" },
-        { x: 1010, y: 580, color: "crimson" },
+        { x: 210, y: 120, sequence: ["red", "blue", "yellow"] },
+        { x: 210, y: 580, sequence: ["green", "purple", "orange"] },
+        { x: 1010, y: 120, sequence: ["orange", "yellow", "red"] },
+        { x: 1010, y: 580, sequence: ["blue", "purple", "green"] },
       ],
       enemies: [
         { x: 600, y: 240, speed: 92 },
@@ -1341,10 +1341,10 @@
       ],
       cores: [{ x: 600, y: 350 }],
       kilns: [
-        { x: 200, y: 115, color: "amber" },
-        { x: 1000, y: 115, color: "cyan" },
-        { x: 200, y: 585, color: "crimson" },
-        { x: 1000, y: 585, color: "amber" },
+        { x: 200, y: 115, sequence: ["yellow", "orange", "red"] },
+        { x: 1000, y: 115, sequence: ["blue", "green", "purple"] },
+        { x: 200, y: 585, sequence: ["purple", "red", "blue"] },
+        { x: 1000, y: 585, sequence: ["green", "yellow", "orange"] },
       ],
       enemies: [
         { x: 400, y: 120, speed: 95 },
@@ -1390,10 +1390,10 @@
         { x: 600, y: 530 },
       ],
       kilns: [
-        { x: 180, y: 130, color: "cyan" },
-        { x: 1020, y: 130, color: "crimson" },
-        { x: 180, y: 570, color: "amber" },
-        { x: 1020, y: 570, color: "cyan" },
+        { x: 180, y: 130, sequence: ["red", "green", "blue", "yellow"] },
+        { x: 1020, y: 130, sequence: ["purple", "orange", "red", "green"] },
+        { x: 180, y: 570, sequence: ["yellow", "blue", "purple", "orange"] },
+        { x: 1020, y: 570, sequence: ["green", "orange", "blue", "red"] },
       ],
       enemies: [
         { x: 400, y: 350, speed: 98 },
@@ -1445,11 +1445,11 @@
         { x: 1020, y: 520 },
       ],
       kilns: [
-        { x: 180, y: 100, color: "crimson" },
-        { x: 1020, y: 100, color: "amber" },
-        { x: 180, y: 600, color: "cyan" },
-        { x: 1020, y: 600, color: "crimson" },
-        { x: 600, y: 120, color: "amber" },
+        { x: 180, y: 100, sequence: ["red", "orange", "yellow", "green", "blue"] },
+        { x: 1020, y: 100, sequence: ["purple", "blue", "green", "yellow", "orange"] },
+        { x: 180, y: 600, sequence: ["green", "purple", "red", "blue", "yellow"] },
+        { x: 1020, y: 600, sequence: ["orange", "red", "purple", "green", "blue"] },
+        { x: 600, y: 120, sequence: ["yellow", "red", "blue", "orange", "purple"] },
       ],
       enemies: [
         { x: 460, y: 180, speed: 104 },
@@ -1938,6 +1938,10 @@
         this.audio.syncAmbient();
       });
 
+      document.getElementById("btn-reset-puzzle").addEventListener("click", () => {
+        this.resetNearbyPuzzles();
+      });
+
       document.getElementById("btn-pause").addEventListener("click", () => this.togglePause());
       document.getElementById("btn-resume").addEventListener("click", () => this.stateManager.setState(GAME_STATE.PLAYING));
       document.getElementById("btn-restart-pause").addEventListener("click", () => {
@@ -1994,7 +1998,7 @@
       this.crystals = def.crystals || [];
       this.fossils = def.fossils || [];
       this.cores = def.cores.map((c) => new AmberCore(c.x, c.y));
-      this.kilns = def.kilns.map((k) => new PyrometerKiln(k.x, k.y, k.color));
+      this.kilns = def.kilns.map((k) => new PyrometerKiln(k.x, k.y, k.sequence || k.color));
       this.enemies = def.enemies.map((e) => new Enemy(e.x, e.y, e.speed));
       this.particles = new ParticleSystem();
       this.temperature = 400;
@@ -2032,6 +2036,20 @@
       this.ui.filamentBtns.forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.color === this.player.filament);
       });
+    }
+
+    resetNearbyPuzzles() {
+      let didReset = false;
+      for (const kiln of this.kilns) {
+        const dist = Math.hypot(kiln.x - this.player.x, kiln.y - this.player.y);
+        if (!kiln.stabilized && (dist <= kiln.interactRadius + kiln.radius || kiln.step > 0)) {
+          kiln.resetSequence();
+          didReset = true;
+        }
+      }
+      if (didReset) {
+        this.audio.playClick();
+      }
     }
 
     triggerPulse() {
@@ -2088,19 +2106,33 @@
         return;
       }
 
-      // Filament switching
+      // Filament switching (1-6 or Q to cycle)
       if (this.input.wasPressed("Digit1")) {
-        this.player.setFilament("amber");
+        this.player.setFilament("red");
         this.updateFilamentUI();
       } else if (this.input.wasPressed("Digit2")) {
-        this.player.setFilament("crimson");
+        this.player.setFilament("blue");
         this.updateFilamentUI();
       } else if (this.input.wasPressed("Digit3")) {
-        this.player.setFilament("cyan");
+        this.player.setFilament("yellow");
+        this.updateFilamentUI();
+      } else if (this.input.wasPressed("Digit4")) {
+        this.player.setFilament("green");
+        this.updateFilamentUI();
+      } else if (this.input.wasPressed("Digit5")) {
+        this.player.setFilament("purple");
+        this.updateFilamentUI();
+      } else if (this.input.wasPressed("Digit6")) {
+        this.player.setFilament("orange");
         this.updateFilamentUI();
       } else if (this.input.wasPressed("KeyQ")) {
         this.player.cycleFilament(1);
         this.updateFilamentUI();
+      }
+
+      // Reset nearby kiln puzzle sequence (X)
+      if (this.input.wasPressed("KeyX")) {
+        this.resetNearbyPuzzles();
       }
 
       // Activate nearby pyrometer kiln (E or mouse click)
