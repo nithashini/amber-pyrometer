@@ -171,19 +171,34 @@ body {
   display: inline-block;
 }
 
-.swatch-amber {
-  background: var(--amber);
-  box-shadow: 0 0 8px var(--amber);
+.swatch-red {
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
 }
 
-.swatch-crimson {
-  background: var(--crimson);
-  box-shadow: 0 0 8px var(--crimson);
+.swatch-blue {
+  background: #3b82f6;
+  box-shadow: 0 0 8px #3b82f6;
 }
 
-.swatch-cyan {
-  background: var(--cyan);
-  box-shadow: 0 0 8px var(--cyan);
+.swatch-yellow {
+  background: #facc15;
+  box-shadow: 0 0 8px #facc15;
+}
+
+.swatch-green {
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+}
+
+.swatch-purple {
+  background: #a855f7;
+  box-shadow: 0 0 8px #a855f7;
+}
+
+.swatch-orange {
+  background: #f97316;
+  box-shadow: 0 0 8px #f97316;
 }
 
 .icon-btn {

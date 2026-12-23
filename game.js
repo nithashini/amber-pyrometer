@@ -16,12 +16,15 @@
   };
 
   const FILAMENTS = {
-    amber: { id: "amber", label: "Amber", hex: "#f5a623", glow: "rgba(245,166,35,0.45)" },
-    crimson: { id: "crimson", label: "Crimson", hex: "#ef4444", glow: "rgba(239,68,68,0.45)" },
-    cyan: { id: "cyan", label: "Cyan", hex: "#38bdf8", glow: "rgba(56,189,248,0.45)" },
+    red: { id: "red", label: "Red", hex: "#ef4444", glow: "rgba(239,68,68,0.48)" },
+    blue: { id: "blue", label: "Blue", hex: "#3b82f6", glow: "rgba(59,130,246,0.48)" },
+    yellow: { id: "yellow", label: "Yellow", hex: "#facc15", glow: "rgba(250,204,21,0.48)" },
+    green: { id: "green", label: "Green", hex: "#22c55e", glow: "rgba(34,197,94,0.48)" },
+    purple: { id: "purple", label: "Purple", hex: "#a855f7", glow: "rgba(168,85,247,0.48)" },
+    orange: { id: "orange", label: "Orange", hex: "#f97316", glow: "rgba(249,115,22,0.48)" },
   };
 
-  const FILAMENT_ORDER = ["amber", "crimson", "cyan"];
+  const FILAMENT_ORDER = ["red", "blue", "yellow", "green", "purple", "orange"];
 
   // Logical arena coordinates (scaled crisply to any desktop viewport)
   const WORLD = {
@@ -350,47 +353,67 @@
   }
 
   class PyrometerKiln {
-    constructor(x, y, targetColor) {
+    constructor(x, y, sequence) {
       this.x = x;
       this.y = y;
       this.radius = 30;
       this.interactRadius = 86;
-      this.targetColor = targetColor;
+      this.sequence = Array.isArray(sequence) ? sequence : [sequence];
+      this.step = 0; // how many sequence nodes matched
       this.progress = 0; // 0 to 100
       this.stabilized = false;
       this.pulsePhase = Math.random() * Math.PI * 2;
+      this.errorTimer = 0;
+    }
+
+    get targetColor() {
+      return this.sequence[Math.min(this.step, this.sequence.length - 1)];
+    }
+
+    resetSequence() {
+      if (this.stabilized) return;
+      this.step = 0;
+      this.progress = 0;
+      this.errorTimer = 0;
     }
 
     update(dt) {
       this.pulsePhase += dt * (this.stabilized ? 1.5 : 4.2);
-      if (!this.stabilized && this.progress > 0) {
-        this.progress = Math.max(0, this.progress - dt * 6);
-      }
+      if (this.errorTimer > 0) this.errorTimer = Math.max(0, this.errorTimer - dt);
     }
 
     applyPulse(filamentColor, particles) {
       if (this.stabilized) return { hit: false, matched: false, completed: false };
-      const fil = FILAMENTS[this.targetColor];
-      if (filamentColor === this.targetColor) {
-        this.progress = Math.min(100, this.progress + 34);
+      const expected = this.targetColor;
+      const fil = FILAMENTS[expected];
+      if (filamentColor === expected) {
+        this.step += 1;
+        this.progress = Math.round((this.step / this.sequence.length) * 100);
         particles.spawn(this.x, this.y, fil.hex, 14, 150, 0.5, 4);
-        if (this.progress >= 100) {
+        if (this.step >= this.sequence.length) {
           this.stabilized = true;
-          particles.spawn(this.x, this.y, "#fff4cf", 24, 210, 0.8, 4.5);
+          this.progress = 100;
+          particles.spawn(this.x, this.y, "#fff4cf", 26, 220, 0.85, 4.5);
           return { hit: true, matched: true, completed: true };
         }
         return { hit: true, matched: true, completed: false };
       }
-      // Wrong filament spikes kiln heat
-      particles.spawn(this.x, this.y, "#ff5c5c", 10, 120, 0.4, 3.5);
+      // Wrong filament triggers visual error shake & resets sequence step
+      this.errorTimer = 0.45;
+      this.step = 0;
+      this.progress = 0;
+      particles.spawn(this.x, this.y, "#ff5c5c", 14, 140, 0.45, 3.8);
       return { hit: true, matched: false, completed: false };
     }
 
     draw(ctx, playerNear) {
       const fil = FILAMENTS[this.targetColor];
       const glowRadius = this.radius * (2.0 + Math.sin(this.pulsePhase) * 0.12);
+      const shakeX = this.errorTimer > 0 ? Math.sin(this.errorTimer * 55) * 5 : 0;
 
       ctx.save();
+      ctx.translate(shakeX, 0);
+
       // Interaction ring when player is in range
       if (!this.stabilized && playerNear) {
         ctx.beginPath();
@@ -404,7 +427,14 @@
 
       // Colored filament glow
       const glow = ctx.createRadialGradient(this.x, this.y, 6, this.x, this.y, glowRadius);
-      glow.addColorStop(0, this.stabilized ? "rgba(52, 211, 153, 0.45)" : fil.glow);
+      glow.addColorStop(
+        0,
+        this.errorTimer > 0
+          ? "rgba(239, 68, 68, 0.65)"
+          : this.stabilized
+          ? "rgba(52, 211, 153, 0.45)"
+          : fil.glow
+      );
       glow.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = glow;
       ctx.beginPath();
@@ -413,7 +443,8 @@
 
       // Kiln base housing
       ctx.fillStyle = "#2b1c13";
-      ctx.strokeStyle = this.stabilized ? "#34d399" : fil.hex;
+      ctx.strokeStyle =
+        this.errorTimer > 0 ? "#ef4444" : this.stabilized ? "#34d399" : fil.hex;
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
@@ -421,7 +452,8 @@
       ctx.stroke();
 
       // Inner filament coil
-      ctx.fillStyle = this.stabilized ? "#34d399" : fil.hex;
+      ctx.fillStyle =
+        this.errorTimer > 0 ? "#ef4444" : this.stabilized ? "#34d399" : fil.hex;
       ctx.beginPath();
       ctx.arc(this.x, this.y, 12, 0, Math.PI * 2);
       ctx.fill();
@@ -436,11 +468,41 @@
         ctx.stroke();
       }
 
-      // Label
+      // Target sequence nodes above the kiln
+      const total = this.sequence.length;
+      const spacing = 18;
+      const startX = this.x - ((total - 1) * spacing) / 2;
+      const nodeY = this.y - this.radius - 18;
+      for (let i = 0; i < total; i++) {
+        const nodeColor = FILAMENTS[this.sequence[i]].hex;
+        const matched = this.stabilized || i < this.step;
+        const isCurrent = !this.stabilized && i === this.step;
+        const nx = startX + i * spacing;
+
+        ctx.beginPath();
+        ctx.arc(nx, nodeY, isCurrent ? 7.5 : 6, 0, Math.PI * 2);
+        ctx.fillStyle = nodeColor;
+        ctx.globalAlpha = matched ? 1 : isCurrent ? 1 : 0.45;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = isCurrent ? 2.5 : 1.5;
+        ctx.strokeStyle = matched ? "#34d399" : isCurrent ? "#fff4cf" : "rgba(0,0,0,0.6)";
+        ctx.stroke();
+      }
+
+      // Label / progress readout
       ctx.font = "700 11px Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillStyle = "#fdf1dc";
-      ctx.fillText(this.stabilized ? "STABLE" : fil.label.toUpperCase(), this.x, this.y + this.radius + 19);
+      ctx.fillStyle = this.errorTimer > 0 ? "#fca5a5" : "#fdf1dc";
+      ctx.fillText(
+        this.errorTimer > 0
+          ? "MISMATCH!"
+          : this.stabilized
+          ? "STABLE"
+          : `${this.step}/${total} • ${fil.label.toUpperCase()}`,
+        this.x,
+        this.y + this.radius + 19
+      );
       ctx.restore();
     }
   }
@@ -560,7 +622,7 @@
       this.victory = false;
       this.health = 100;
       this.maxHealth = 100;
-      this.filament = "amber";
+      this.filament = "red";
       this.aimAngle = 0;
       this.invulnTimer = 0;
       this.pulseWave = 0;
